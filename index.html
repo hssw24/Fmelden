@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fehler melden</title>
+
+<!-- html2canvas LOKAL einbinden (wichtig für SPCK!) -->
+<script src="html2canvas.min.js"></script>
+<!-- Test: Prüfen ob html2canvas geladen wurde -->
+<script>
+  console.log('html2canvas geladen:', typeof html2canvas);
+</script>
+
+<!-- Screenshot-Bibliothek 
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>-->
+
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-storage-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore-compat.js"></script>
+
+<style>
+  body { font-family: sans-serif; margin: 0; padding: 0; }
+
+  footer {
+    position: fixed; bottom: 0; left: 0; right: 0;
+    background: #333; color: white; text-align: center;
+    padding: 15px;
+  }
+
+  button {
+    padding: 10px 20px;
+    font-size: 16px;
+    border-radius: 6px;
+    border: none;
+  }
+
+  /* Overlay */
+  #formular {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.7);
+    padding: 20px;
+
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Innerer Container */
+  #formular-inner {
+    background: white;
+    padding: 15px;
+    border-radius: 8px;
+    max-width: 400px;
+    margin: 20px auto;
+
+    max-height: 90vh;
+    overflow-y: auto;
+  }
+
+  img {
+    width: 100%;
+    border-radius: 5px;
+    margin-bottom: 10px;
+  }
+
+  input, textarea {
+    width: 100%;
+    padding: 10px;
+    margin: 5px 0 10px;
+    border-radius: 5px;
+    border: 1px solid #ccc;
+  }
+</style>
+</head>
+
+<body>
+
+<h2>Beispielseite</h2>
+<p>Hier steht dein Inhalt…</p>
+
+<footer>
+  <button onclick="startFehlerMeldung()">Fehler mitteilen</button>
+</footer>
+
+<!-- Formular -->
+<div id="formular">
+  <div id="formular-inner">
+    <h3>Fehler melden</h3>
+
+    <img id="preview" src="">
+
+    <input id="name" type="text" placeholder="Dein Name">
+    <textarea id="bemerkung" rows="3" placeholder="Bemerkung"></textarea>
+
+    <button onclick="senden()">Absenden</button>
+    <button onclick="schliessen()">Abbrechen</button>
+  </div>
+</div>
+
+<script>
+// ------------------------------------------------------
+// Firebase konfigurieren (DEINE Daten eintragen!)
+// ------------------------------------------------------
+const firebaseConfig = {
+    apiKey: "AIzaSyAbYshEhfGCANZ-HApzq885_DAzDzQ6zNU",
+    authDomain: "femelden.firebaseapp.com",
+    projectId: "femelden",
+    storageBucket: "femelden.firebasestorage.app",
+    messagingSenderId: "566114106780",
+    appId: "1:566114106780:web:20d435c8d2c17e29351c59"
+
+};
+firebase.initializeApp(firebaseConfig);
+
+const storage = firebase.storage();
+const db = firebase.firestore();
+
+let screenshotBlob = null;
+
+// ------------------------------------------------------
+// Screenshot erstellen und Formular anzeigen
+// ------------------------------------------------------
+async function startFehlerMeldung() {
+  console.log("Starte Screenshot...");
+
+  // Overlay vorher ausblenden
+  document.getElementById("formular").style.display = "none";
+
+  await new Promise(r => setTimeout(r, 100));
+
+  const canvas = await html2canvas(document.body, { useCORS: true });
+  console.log("Screenshot fertig");
+
+  screenshotBlob = await new Promise(resolve =>
+    canvas.toBlob(resolve, "image/png")
+  );
+
+  console.log("Blob erstellt:", screenshotBlob);
+
+  document.getElementById("preview").src = canvas.toDataURL("image/png");
+
+  document.getElementById("formular").style.display = "block";
+}
+
+// ------------------------------------------------------
+// Formular schließen
+// ------------------------------------------------------
+function schliessen() {
+  document.getElementById("formular").style.display = "none";
+}
+
+// ------------------------------------------------------
+// Daten + Screenshot senden
+// ------------------------------------------------------
+
+async function senden() {
+  console.log("SENDEN wurde geklickt");
+  console.log("screenshotBlob:", screenshotBlob);
+  console.log("Name:", document.getElementById("name").value);
+
+  try {
+    const name = document.getElementById("name").value;
+    const bemerkung = document.getElementById("bemerkung").value;
+    const id = Date.now().toString();
+
+    console.log("Upload-ID:", id);
+    console.log("Beginne Upload zu Storage...");
+
+    // 🔥 WICHTIG: Overlay ausblenden, sonst blockiert Chrome den Upload
+    document.getElementById("formular").style.display = "none";
+    await new Promise(r => setTimeout(r, 50)); // kleines Delay für Mobile
+
+    const uploadRef = storage.ref("fehler/" + id + ".png");
+    console.log("Storage-Ref erstellt:", uploadRef.fullPath);
+
+    const uploadResult = await uploadRef.put(screenshotBlob);
+    console.log("Upload abgeschlossen:", uploadResult);
+
+    console.log("Speichere Daten in Firestore...");
+
+    await db.collection("fehler").doc(id).set({
+      name: name,
+      bemerkung: bemerkung,
+      zeit: new Date().toISOString()
+    });
+
+    console.log("Firestore-Speichern abgeschlossen");
+
+    alert("Fehler erfolgreich mitgeteilt");
+
+  } catch (err) {
+    console.error("🔥 FEHLER BEIM SENDEN:", err);
+    alert("Fehler beim Senden: " + err.message);
+  }
+}
+
+/*async function senden() {
+  console.log("SENDEN wurde geklickt");
+  console.log("screenshotBlob:", screenshotBlob);
+  console.log("Name:", document.getElementById("name").value);
+
+  try {
+    const name = document.getElementById("name").value;
+    const bemerkung = document.getElementById("bemerkung").value;
+    const id = Date.now().toString();
+
+    console.log("Upload-ID:", id);
+    console.log("Beginne Upload zu Storage...");
+
+// Overlay ausblenden, damit Browser nicht blockiert
+document.getElementById("formular").style.display = "none";
+await new Promise(r => setTimeout(r, 50)); // kleines Delay für Mobile
+//
+    const uploadRef = storage.ref("fehler/" + id + ".png");
+    console.log("Storage-Ref erstellt:", uploadRef.fullPath);
+
+    const uploadResult = await uploadRef.put(screenshotBlob);
+    console.log("Upload abgeschlossen:", uploadResult);
+
+    console.log("Speichere Daten in Firestore...");
+
+    await db.collection("fehler").doc(id).set({
+      name: name,
+      bemerkung: bemerkung,
+      zeit: new Date().toISOString()
+    });
+
+    console.log("Firestore-Speichern abgeschlossen");
+
+    alert("Fehler erfolgreich mitgeteilt");
+    schliessen();
+
+  } catch (err) {
+    console.error("🔥 FEHLER BEIM SENDEN:", err);
+    alert("Fehler beim Senden: " + err.message);
+  }
+}*/
+</script>
+
+</body>
+</html>
